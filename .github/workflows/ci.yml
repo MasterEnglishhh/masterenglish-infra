@@ -1,0 +1,60 @@
+name: Infra CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # Dummy credentials are used only in this disposable CI database.
+      POSTGRES_ADMIN_PASSWORD: ci-only-admin-password
+      POSTGRES_APP_PASSWORD: ci-only-app-password
+
+    steps:
+      - name: Get source code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate production Compose configuration
+        run: docker compose --project-name masterenglish-infra-ci --env-file .env.prod.example -f compose.production.yaml config --quiet
+
+      - name: Start isolated PostgreSQL for validation
+        run: docker compose --project-name masterenglish-infra-ci --env-file .env.prod.example -f compose.production.yaml up --detach --wait --wait-timeout 90 postgres
+
+      - name: Verify application database role
+        run: |
+          docker compose --project-name masterenglish-infra-ci --env-file .env.prod.example -f compose.production.yaml \
+            exec -T --user postgres postgres \
+            sh -c 'PGPASSWORD="$APP_DB_PASSWORD" psql --set=ON_ERROR_STOP=1 --host=127.0.0.1 --username="$APP_DB_USER" --dbname="$POSTGRES_DB"' <<'SQL'
+          DO $check$
+          BEGIN
+            IF EXISTS (
+              SELECT FROM pg_roles
+              WHERE rolname = current_user
+                AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication)
+            ) THEN
+              RAISE EXCEPTION 'Application role has administrative privileges';
+            END IF;
+          END
+          $check$;
+          BEGIN;
+          CREATE TABLE public.infra_ci_probe (id integer);
+          ROLLBACK;
+          SQL
+
+      - name: Show PostgreSQL logs
+        if: always()
+        run: docker compose --project-name masterenglish-infra-ci --env-file .env.prod.example -f compose.production.yaml logs --no-color postgres
+
+      - name: Clean up isolated CI database
+        if: always()
+        run: docker compose --project-name masterenglish-infra-ci --env-file .env.prod.example -f compose.production.yaml down --volumes

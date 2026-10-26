@@ -1,0 +1,111 @@
+name: masterenglish-production
+
+x-logging: &default-logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    mem_limit: 384m
+    shm_size: 128mb
+    stop_grace_period: 60s
+    environment:
+      POSTGRES_DB: masterenglish
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      APP_DB_USER: masterenglish_app
+      APP_DB_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}
+      TZ: Etc/UTC
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - max_connections=40
+      - -c
+      - timezone=UTC
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - type: bind
+        source: ./postgres/init/10-create-app-role.sh
+        target: /docker-entrypoint-initdb.d/10-create-app-role.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [database]
+    logging: *default-logging
+
+  api:
+    image: ${API_IMAGE:?Set API_IMAGE to the published digest}
+    restart: unless-stopped
+    init: true
+    mem_limit: 768m
+    stop_grace_period: 30s
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "8080"
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/masterenglish
+      SPRING_DATASOURCE_USERNAME: masterenglish_app
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "5"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+      APP_SECURITY_ALLOWED_ORIGINS: ${APP_SECURITY_ALLOWED_ORIGINS:-}
+      APP_SECURITY_COOKIE_SECURE: "true"
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60.0 -XX:+ExitOnOutOfMemoryError
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [database, application]
+    logging: *default-logging
+
+  web:
+    image: ${WEB_IMAGE:?Set WEB_IMAGE to the published digest}
+    restart: unless-stopped
+    init: true
+    mem_limit: 384m
+    stop_grace_period: 30s
+    environment:
+      NODE_OPTIONS: --max-old-space-size=256
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          Promise.all([
+            fetch('http://127.0.0.1:3000/', {signal: AbortSignal.timeout(3000)}),
+            fetch('http://127.0.0.1:3000/api/actuator/health', {signal: AbortSignal.timeout(3000)})
+          ]).then(async ([page, health]) =>
+            process.exit(page.ok && health.ok && (await health.json()).status === 'UP' ? 0 : 1)
+          ).catch(() => process.exit(1));
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    networks: [application]
+    logging: *default-logging
+
+networks:
+  database:
+    internal: true
+  application:
+
+volumes:
+  postgres_data:
