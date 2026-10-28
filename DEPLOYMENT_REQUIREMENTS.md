@@ -41,8 +41,10 @@ không được coi là hoàn tất chỉ vì triển khai base thành công.
   private key chỉ đặt trên EC2 trong `nginx/certs/`, không đưa lên Git.
 - R2 đã đăng ký; bucket `masterenglish-media-production` dùng Standard, public
   access tắt. Token giới hạn Object Read & Write cho bucket đã được người dùng
-  tạo và lưu trong `.env.prod` trên EC2. Cấu hình client/Compose đang chuẩn bị;
-  chưa xác minh ghi/đọc file R2 thật hoặc triển khai nghiệp vụ upload.
+  tạo và lưu trong `.env.prod` trên EC2. Client/Compose đã triển khai; người dùng
+  đã chạy `R2SmokeCheck` thành công ngày 28/10/2026: ghi, đọc lại đúng bytes và xóa
+  file thử `_checks/c5a6e4ae-a010-42b1-808a-31de707801f2.txt` bằng SDK Java trong
+  API image. API upload/phân quyền file phục vụ nghiệp vụ chưa triển khai.
 - AWS OIDC bị chặn bởi tài khoản chưa bật advanced features; không bật nâng cấp
   tài khoản trong chat. Người dùng chọn Infra private và self-hosted runner.
 - Runner `masterenglish-ec2`, nhãn `masterenglish-deploy`, đã đăng ký và hiện Idle;
@@ -54,6 +56,13 @@ không được coi là hoàn tất chỉ vì triển khai base thành công.
   Backup hiện chỉ trên cùng EC2, chưa có backup ngoài máy, retention hoặc kiểm
   thử restore đầy đủ. Rollback ứng dụng chỉ thực hiện sau khi đánh giá tương
   thích migration.
+- Deploy API có hỗ trợ R2 đã thành công, ba health check đều UP. API digest:
+  `ghcr.io/masterenglishhh/masterenglish-api@sha256:56fc18f06442346c37614f3439b31bcaf5875c7ee1664140654da973b0837372`.
+  Web digest giữ như `.env.prod.example`. Backup của lượt này:
+  `/srv/masterenglish/backups/20261028T164340Z-Cfwvrp`.
+- Đã sửa script chờ API HTTP readiness riêng, do Docker trạng thái running và
+  Web healthy cũ không chứng minh API mới đã khởi động. 8 tests Deploy đạt;
+  lần chạy R2 ban đầu lỗi do kiểm tra quá sớm, không phải bằng chứng lỗi R2.
 
 Khi đổi nameserver zone `trinhdanghuy.id.vn`, đối chiếu đầy đủ các bản ghi hiện có
 để bảo toàn dịch vụ khác, gồm `api`, `skillbridge` và mail nếu có. Việc đổi mode
