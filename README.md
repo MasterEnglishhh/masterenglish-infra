@@ -215,3 +215,29 @@ CI Infra chạy `python3 -m unittest discover -s tests -v` để mô phỏng l�
 sao lưu, cập nhật và health; xác minh không cập nhật khi backup lỗi, không ghi
 nhận thành công giả, giữ mật khẩu/quyền file và không chạy lệnh xóa volume.
 Các tests này không kết nối EC2; lần chạy Deploy thật vẫn phải kiểm tra riêng.
+
+## R2 media storage
+
+Bucket `masterenglish-media-production` dùng Standard storage, public access tắt.
+Các biến `R2_ENDPOINT`, `R2_REGION`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` và
+`R2_SECRET_ACCESS_KEY` được lưu trong `.env.prod` trên EC2. Endpoint là HTTPS S3
+origin từ Cloudflare, không thêm path của bucket. Token chỉ có Object Read & Write
+cho bucket media này. Không sử dụng bucket media cho database backup.
+
+Compose truyền các biến R2 chỉ cho service API; Web/PostgreSQL/Nginx không nhận
+credential R2. `R2_ENABLED` mặc định false để việc bổ sung cấu hình không bật
+storage ngoài ý muốn. Thứ tự cập nhật:
+
+1. Build/test, xuất bản image API có `R2Configuration` và `R2SmokeCheck`.
+2. Commit/push cấu hình Infra, kiểm tra CI; chuyển `compose.production.yaml`
+   mới lên EC2. Giữ nguyên file `.env.prod` thật, không chép mẫu đè lên.
+3. Trong `.env.prod`, đặt `R2_ENABLED=true` và điền đủ năm biến kết nối.
+4. Chạy Deploy với API digest mới và Web digest đang chạy. Compose sẽ chuyển
+   biến vào container mới. Deploy kiểm tra ứng dụng/database, chưa kiểm tra R2.
+5. Chạy công cụ `R2SmokeCheck` theo README repo API để xác minh ghi/đọc/xóa file.
+
+R2SmokeCheck không tự chạy trên mỗi lượt Deploy, không chạy khi API startup và
+không kết nối DB. Nó chỉ đụng đến object `_checks/<UUID>.txt` riêng của lượt kiểm
+tra; nếu xóa lỗi thì vào bucket kiểm tra file thử còn lại. Giữ quyền `.env.prod`
+600, không in file hoặc cấu hình Compose đầy đủ vào log. Token hết hạn/thu hồi
+cần cập nhật trên EC2 và recreate API qua Deploy.

@@ -39,15 +39,21 @@ không được coi là hoàn tất chỉ vì triển khai base thành công.
   người dùng đã kiểm tra HTTPS qua cả hai tên miền và đều nhận health UP.
 - Chứng chỉ Origin CA bao phủ cả hai hostname, hết hạn ngày 24/10/2041;
   private key chỉ đặt trên EC2 trong `nginx/certs/`, không đưa lên Git.
-- R2/storage: chưa thiết lập hoặc xác minh trong chat này.
+- R2 đã đăng ký; bucket `masterenglish-media-production` dùng Standard, public
+  access tắt. Token giới hạn Object Read & Write cho bucket đã được người dùng
+  tạo và lưu trong `.env.prod` trên EC2. Cấu hình client/Compose đang chuẩn bị;
+  chưa xác minh ghi/đọc file R2 thật hoặc triển khai nghiệp vụ upload.
 - AWS OIDC bị chặn bởi tài khoản chưa bật advanced features; không bật nâng cấp
   tài khoản trong chat. Người dùng chọn Infra private và self-hosted runner.
 - Runner `masterenglish-ec2`, nhãn `masterenglish-deploy`, đã đăng ký và hiện Idle;
   được cấu hình làm service dưới user `masterenglish`.
-- Workflow Deploy thủ công và script sao lưu/cập nhật/health đã chuẩn bị; chưa
-  chạy Deploy thật qua GitHub. Backup hiện chỉ trên cùng EC2, chưa có backup
-  ngoài máy, retention hoặc kiểm thử restore đầy đủ. Rollback ứng dụng chỉ thực
-  hiện sau khi đánh giá tương thích migration.
+- Workflow Deploy thủ công đã chạy thành công ngày 28/10/2026, run
+  `40723208232`: sao lưu database, kiểm tra health nội bộ và hai hostname HTTPS
+  đều UP. Lần đầu dùng lại chính hai digest đang chạy để xác minh luồng Deploy.
+- Backup của lượt đầu: `/srv/masterenglish/backups/20261028T160954Z-TyndUW`.
+  Backup hiện chỉ trên cùng EC2, chưa có backup ngoài máy, retention hoặc kiểm
+  thử restore đầy đủ. Rollback ứng dụng chỉ thực hiện sau khi đánh giá tương
+  thích migration.
 
 Khi đổi nameserver zone `trinhdanghuy.id.vn`, đối chiếu đầy đủ các bản ghi hiện có
 để bảo toàn dịch vụ khác, gồm `api`, `skillbridge` và mail nếu có. Việc đổi mode
