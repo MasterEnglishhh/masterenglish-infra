@@ -178,6 +178,9 @@ Script `scripts/deploy.sh` thực hiện:
    trước khi cập nhật. Đây chưa phải kiểm thử khôi phục database đầy đủ.
 4. Cập nhật riêng API/Web và chờ health, kiểm tra rồi reload Nginx để làm mới
    địa chỉ container. Không cập nhật container PostgreSQL/Nginx hoặc xóa volume.
+   Vì API chưa có Docker healthcheck và Web có thể giữ trạng thái healthy cũ,
+   script còn gửi request trực tiếp từ container Web tới API, tối đa 60 lần,
+   mỗi request timeout 3 giây và cách nhau 2 giây, yêu cầu status UP trước reload.
 5. Kiểm tra health qua localhost và cả hai hostname HTTPS qua Cloudflare.
 6. Chỉ sau khi đạt, ghi hai image vào `.env.prod` bằng thao tác thay file nguyên
    tử, giữ các biến khác và quyền `600`; ghi kết quả vào Summary của workflow.

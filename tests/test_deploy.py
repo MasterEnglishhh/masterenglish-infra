@@ -28,10 +28,19 @@ if 'pg_restore' in args:
         sys.exit(1)
 if 'up' in args and os.environ.get('FAIL_UP'):
     sys.exit(1)
+if 'node' in args:
+    from pathlib import Path
+    state = Path(os.environ['CALL_LOG'] + '.readiness')
+    count = int(state.read_text()) if state.exists() else 0
+    state.write_text(str(count + 1))
+    if count < int(os.environ.get('READINESS_FAILURES', '0')):
+        sys.exit(1)
 '''
 
 CURL = '''#!/usr/bin/env python3
-import os
+import os, sys
+if os.environ.get('FAIL_HEALTH_HTTP'):
+    sys.exit(22)
 print('{"status":"DOWN"}' if os.environ.get('FAIL_HEALTH') else '{"status":"UP"}')
 '''
 
@@ -44,6 +53,7 @@ class DeployTests(unittest.TestCase):
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         for name, content in [('docker', DOCKER), ('curl', CURL),
+                              ('sleep', '#!/bin/sh\nexit 0\n'),
                               ('df', '#!/bin/sh\nprintf "Filesystem 1024-blocks Used Available Capacity Mounted\\nmock 99999999 0 99999999 0%% /\\n"\n')]:
             path = self.bin / name
             path.write_text(content)
@@ -96,6 +106,29 @@ class DeployTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.calls, [])
         self.assertFalse((self.root / 'injected').exists())
+        self.assert_unchanged()
+
+    def test_slow_api_startup_is_waited_for_before_nginx_reload(self):
+        result = self.run_deploy(READINESS_FAILURES='4')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        probes = [i for i, call in enumerate(self.calls) if 'node' in call]
+        self.assertEqual(len(probes), 5)
+        reload_index = next(i for i, call in enumerate(self.calls) if 'reload' in call)
+        self.assertLess(probes[-1], reload_index)
+
+    def test_api_that_never_becomes_ready_blocks_reload_and_success(self):
+        result = self.run_deploy(READINESS_FAILURES='999')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(sum('node' in call for call in self.calls), 60)
+        self.assertFalse(any('nginx' in call for call in self.calls))
+        self.assertFalse((self.root / 'summary.md').exists())
+        self.assert_unchanged()
+
+    def test_failed_http_request_reports_original_failure_without_json_traceback(self):
+        result = self.run_deploy(FAIL_HEALTH_HTTP='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Health HTTP request failed:', result.stderr)
+        self.assertNotIn('JSONDecodeError', result.stderr)
         self.assert_unchanged()
 
     def test_pull_failure_does_not_update_containers(self):

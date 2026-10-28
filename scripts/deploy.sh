@@ -66,14 +66,45 @@ echo "Database backup verified: $PWD/$backup_dir/database.dump"
 
 # Apply application updates only; PostgreSQL and Nginx containers are not recreated.
 compose up --no-deps --wait --wait-timeout 240 --pull never api web
+
+# API has no Docker healthcheck, and an unchanged Web may still have a cached
+# healthy status from before the API replacement. Probe the new API explicitly.
+wait_for_api() {
+    echo 'Waiting for the API HTTP health endpoint to return UP...'
+    for ((attempt = 1; attempt <= 60; attempt++)); do
+        if compose exec -T web node -e \
+            'fetch("http://api:8080/api/actuator/health", {signal: AbortSignal.timeout(3000)}).then(async r => process.exit(r.ok && (await r.json()).status === "UP" ? 0 : 1)).catch(() => process.exit(1))' \
+            > /dev/null 2>&1; then
+            echo 'API HTTP health is UP.'
+            return 0
+        fi
+        sleep 2
+    done
+    echo 'API did not become ready within the bounded startup wait.' >&2
+    return 1
+}
+wait_for_api
 compose exec -T nginx nginx -t
 compose exec -T nginx nginx -s reload
 
 check_health() {
-    curl --fail --silent --show-error --max-time 10 \
-        --retry 8 --retry-all-errors --retry-delay 2 --retry-max-time 60 \
-        --header 'Cache-Control: no-cache' "$1" \
-        | python3 -c 'import json,sys; result=json.load(sys.stdin); sys.exit(0 if result.get("status")=="UP" else 1)'
+    local response
+    echo "Checking health: $1"
+    if ! response=$(curl --fail --silent --show-error --max-time 10 \
+        --retry 30 --retry-all-errors --retry-delay 2 --retry-max-time 90 \
+        --header 'Cache-Control: no-cache' "$1"); then
+        echo "Health HTTP request failed: $1" >&2
+        return 1
+    fi
+    if ! python3 -c 'import json,sys
+try:
+    result=json.load(sys.stdin)
+except (ValueError, TypeError):
+    sys.exit(1)
+sys.exit(0 if isinstance(result,dict) and result.get("status")=="UP" else 1)' <<< "$response"; then
+        echo "Health response did not contain JSON status UP: $1" >&2
+        return 1
+    fi
 }
 check_health http://127.0.0.1:3000/api/actuator/health
 check_health https://master.trinhdanghuy.id.vn/api/actuator/health
