@@ -36,7 +36,13 @@ thái OOM để điều chỉnh theo tải thực tế.
 
 Web hiện chỉ truy cập từ chính EC2 hoặc SSH tunnel. Hai tên miền đã chọn là
 `master.trinhdanghuy.id.vn` cho Web và `apimaster.trinhdanghuy.id.vn` cho API.
-Reverse proxy, HTTPS, backup và workflow Deploy được cấu hình ở các bước tiếp theo.
+File `compose.https.yaml` bổ sung Nginx và Cloudflare Origin CA để phục vụ HTTPS.
+Backup và workflow Deploy được cấu hình ở các bước tiếp theo.
+
+Ngày 28/10/2026: người dùng đã xác nhận Nginx chạy trên EC2, Cloudflare dùng
+Full (strict), và request HTTPS tới `/api/actuator/health` qua cả hai hostname
+đều trả `UP`. Đây là xác nhận triển khai base thủ công; workflow Deploy trên
+GitHub Actions và cấu hình backup vẫn cần hoàn thiện.
 
 ## Biến môi trường và database
 
@@ -84,3 +90,59 @@ mật khẩu giả chỉ dành cho CI, validate Compose, khởi động riêng P
 Database CI dùng project riêng `masterenglish-infra-ci` trên runner GitHub.
 Dọn volume chỉ áp dụng cho project tạm này, không kết nối EC2. CI Infra chưa
 kiểm tra toàn bộ API/Web; lần chạy trên EC2 sẽ xác minh kết nối ba service.
+
+## HTTPS theo yêu cầu triển khai
+
+Luồng: Browser → HTTPS bằng chứng chỉ edge → Cloudflare → HTTPS bằng
+Cloudflare Origin CA → Nginx trên EC2 → Web/API trong mạng Docker.
+Yêu cầu tổng thể và các bước còn lại ghi ở [DEPLOYMENT_REQUIREMENTS.md](DEPLOYMENT_REQUIREMENTS.md).
+
+`nginx/default.conf` chuyển `master.trinhdanghuy.id.vn` tới Web và
+`apimaster.trinhdanghuy.id.vn` tới API. `compose.https.yaml` bổ sung Nginx vào
+project hiện tại; volume PostgreSQL và `.env.prod` giữ nguyên. Cấu hình Origin CA
+cần Cloudflare proxy bật cho hai DNS record và SSL/TLS mode Full (strict).
+Chuyển nameserver áp dụng cho toàn bộ zone `trinhdanghuy.id.vn`; kiểm tra đầy đủ
+các bản ghi hiện có, gồm dự án khác và mail nếu có, trước khi chuyển.
+
+Chứng chỉ thật và private key chỉ đặt trên EC2 tại:
+
+- `/srv/masterenglish/nginx/certs/origin.pem`
+- `/srv/masterenglish/nginx/certs/origin.key`
+
+Chứng chỉ cần bao phủ cả hai tên miền. Thư mục certs và private key cần quyền
+hạn chế (700/600). Private key không đưa lên Git hoặc gửi vào chat. Thư mục
+`nginx/certs/` được Git ignore, trừ `.gitkeep`.
+
+Origin CA được Cloudflare tin cậy; trình duyệt thông thường không tin cậy khi
+truy cập trực tiếp origin bỏ qua Cloudflare. Xác nhận HTTPS cuối cùng qua tên
+miền có proxy Cloudflare, không tắt kiểm tra chứng chỉ bằng `curl -k`.
+
+Thứ tự triển khai: xác nhận Cloudflare zone Active và DNS; tạo Origin CA; chuyển
+cấu hình/certificate lên EC2; kiểm tra Security Group, firewall và cổng; validate
+Nginx rồi mới khởi động. Hướng dẫn cụ thể được thực hiện từng bước, sau khi đã
+kiểm tra prerequisite trên. Với zone đang phục vụ dự án khác, kiểm tra ảnh hưởng
+trước khi đổi SSL/TLS mode toàn zone; ưu tiên cấu hình theo hostname nếu cần.
+
+Các lệnh sau chỉ chạy khi đã có đủ cấu hình và chứng chỉ trên EC2:
+
+```bash
+cd /srv/masterenglish
+docker compose --env-file .env.prod -f compose.production.yaml -f compose.https.yaml config --quiet
+docker compose --env-file .env.prod -f compose.production.yaml -f compose.https.yaml run --rm --no-deps nginx nginx -t
+docker compose --env-file .env.prod -f compose.production.yaml -f compose.https.yaml up --detach --wait --wait-timeout 240
+curl --fail --silent --show-error https://master.trinhdanghuy.id.vn/api/actuator/health
+curl --fail --silent --show-error https://apimaster.trinhdanghuy.id.vn/api/actuator/health
+```
+
+Từ lúc bổ sung Nginx, dùng cả hai `-f` khi quản lý project. Sau khi cập nhật
+upstream API/Web, reload Nginx để làm mới địa chỉ container đã phân giải:
+
+```bash
+docker compose --env-file .env.prod -f compose.production.yaml -f compose.https.yaml exec nginx nginx -s reload
+```
+
+CI kiểm tra Nginx bằng chứng chỉ tự ký tạm, chỉ dành cho kiểm tra cú pháp. Chứng
+chỉ này không dùng trên EC2 và không thay thế Cloudflare Origin CA. Việc giới
+hạn truy cập origin từ Cloudflare và cấu hình IP client đáng tin cậy sẽ được
+kiểm tra khi thiết lập Cloudflare; cấu hình hiện chưa coi header IP client là
+danh tính dùng cho kiểm soát truy cập hoặc rate limiting.

@@ -7,3 +7,5 @@ node_modules/
 .next/
 *.pem
 *.ppk
+nginx/certs/*
+!nginx/certs/.gitkeep

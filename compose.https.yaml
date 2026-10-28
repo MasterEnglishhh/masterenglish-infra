@@ -1,0 +1,32 @@
+# Apply together with compose.production.yaml; keep the same project and volumes.
+services:
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    mem_limit: 96m
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - type: bind
+        source: ./nginx/default.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./nginx/certs
+        target: /etc/nginx/certs
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      web:
+        condition: service_healthy
+    networks: [application]
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+

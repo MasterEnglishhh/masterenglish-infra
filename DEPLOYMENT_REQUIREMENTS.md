@@ -1,0 +1,48 @@
+# Yêu cầu triển khai và phạm vi còn lại
+
+Ghi nhận ngày 28/10/2026 từ hai ảnh yêu cầu và trao đổi của người dùng trong chat.
+
+## Yêu cầu thể hiện trong ảnh
+
+- Backend kiến trúc Modular Monolith, tích hợp Docker Compose.
+- Chạy online trên VPS/Amazon EC2, có giao diện và domain dùng Cloudflare.
+- Chuyển DNS từ nhà cung cấp sang Cloudflare DNS.
+- TLS: Browser → Cloudflare edge bằng chứng chỉ CA của edge; Cloudflare → VPS
+  bằng Origin CA Certificate.
+- Lưu trữ đối tượng dùng MinIO/S3/R2; ảnh ưu tiên R2. Giá/dung lượng miễn phí cần
+  xác minh lại khi cấu hình, không coi con số trong ảnh là cam kết hiện hành.
+- Docker registry có thể chọn registry trên VPS, Docker Hub hoặc GHCR.
+- Triển khai theo CI/CD.
+- Báo cáo kỹ thuật, làm việc nhóm và kiểm thử ứng dụng nhóm khác, góp ý/báo lỗi.
+
+Ghi chú nghiệp vụ trong ảnh: luyện tiếng Anh/TOEIC, ba actor (người học, admin
+nội dung/giáo viên, admin hệ thống), cần làm rõ chức năng cấp hai, text/ảnh/audio,
+loại bài tập và thiết kế câu hỏi có câu hỏi con. Đây là phần phát triển nghiệp vụ,
+không được coi là hoàn tất chỉ vì triển khai base thành công.
+
+## Lựa chọn đã chốt trong chat
+
+- Người dùng yêu cầu Nginx làm reverse proxy. Hai ảnh không ghi tên Nginx;
+  lựa chọn này đến từ yêu cầu trực tiếp của người dùng.
+- GitHub Actions cho CI/CD, GHCR chứa image, EC2 chạy Docker Compose.
+- Web: `master.trinhdanghuy.id.vn`; API: `apimaster.trinhdanghuy.id.vn`.
+- User Ubuntu riêng `masterenglish`, thư mục `/srv/masterenglish`.
+- Hướng dẫn chậm, từng bước; người dùng tự chạy Git commit/push.
+- SQL proposal không chạy khi deploy; Flyway runtime hiện V1/V2.
+
+## Trạng thái và việc tiếp theo
+
+- CI API/Web, xuất bản image và pull trên EC2 đã thành công.
+- PostgreSQL/API/Web chạy trên EC2; health qua Web trả UP.
+- Nginx + Origin CA đã cài trên EC2; `nginx -t` thành công và container đang chạy.
+- Nameserver đã chuyển sang Cloudflare. Full (strict) đã được xác nhận trên UI;
+  người dùng đã kiểm tra HTTPS qua cả hai tên miền và đều nhận health UP.
+- Chứng chỉ Origin CA bao phủ cả hai hostname, hết hạn ngày 24/10/2041;
+  private key chỉ đặt trên EC2 trong `nginx/certs/`, không đưa lên Git.
+- R2/storage: chưa thiết lập hoặc xác minh trong chat này.
+- Workflow Deploy qua GitHub Actions, backup/restore và kiểm thử cập nhật/rollback:
+  chưa hoàn thành. Xuất bản image và khởi động thủ công chưa thay thế toàn bộ CD.
+
+Khi đổi nameserver zone `trinhdanghuy.id.vn`, đối chiếu đầy đủ các bản ghi hiện có
+để bảo toàn dịch vụ khác, gồm `api`, `skillbridge` và mail nếu có. Việc đổi mode
+TLS toàn zone cũng cần đối chiếu các hostname đang phục vụ dự án khác.
