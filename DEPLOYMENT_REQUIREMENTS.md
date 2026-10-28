@@ -40,8 +40,14 @@ không được coi là hoàn tất chỉ vì triển khai base thành công.
 - Chứng chỉ Origin CA bao phủ cả hai hostname, hết hạn ngày 24/10/2041;
   private key chỉ đặt trên EC2 trong `nginx/certs/`, không đưa lên Git.
 - R2/storage: chưa thiết lập hoặc xác minh trong chat này.
-- Workflow Deploy qua GitHub Actions, backup/restore và kiểm thử cập nhật/rollback:
-  chưa hoàn thành. Xuất bản image và khởi động thủ công chưa thay thế toàn bộ CD.
+- AWS OIDC bị chặn bởi tài khoản chưa bật advanced features; không bật nâng cấp
+  tài khoản trong chat. Người dùng chọn Infra private và self-hosted runner.
+- Runner `masterenglish-ec2`, nhãn `masterenglish-deploy`, đã đăng ký và hiện Idle;
+  được cấu hình làm service dưới user `masterenglish`.
+- Workflow Deploy thủ công và script sao lưu/cập nhật/health đã chuẩn bị; chưa
+  chạy Deploy thật qua GitHub. Backup hiện chỉ trên cùng EC2, chưa có backup
+  ngoài máy, retention hoặc kiểm thử restore đầy đủ. Rollback ứng dụng chỉ thực
+  hiện sau khi đánh giá tương thích migration.
 
 Khi đổi nameserver zone `trinhdanghuy.id.vn`, đối chiếu đầy đủ các bản ghi hiện có
 để bảo toàn dịch vụ khác, gồm `api`, `skillbridge` và mail nếu có. Việc đổi mode

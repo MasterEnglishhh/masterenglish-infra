@@ -146,3 +146,72 @@ chỉ này không dùng trên EC2 và không thay thế Cloudflare Origin CA. Vi
 hạn truy cập origin từ Cloudflare và cấu hình IP client đáng tin cậy sẽ được
 kiểm tra khi thiết lập Cloudflare; cấu hình hiện chưa coi header IP client là
 danh tính dùng cho kiểm soát truy cập hoặc rate limiting.
+
+## Deploy thủ công từ GitHub Actions
+
+Runner `masterenglish-ec2` được cài thành dịch vụ trên EC2, chạy bằng user
+`masterenglish`, nhãn `masterenglish-deploy`, gắn riêng với repo Infra private.
+Chỉ người được tin cậy mới được sửa workflow/repo: runner có quyền Docker và đọc
+cấu hình production. Không gắn runner này với workflow pull request. Build/test
+API và Web tiếp tục dùng runner GitHub, không chạy trên EC2.
+
+`Deploy production` trong `.github/workflows/deploy.yml` chỉ có trigger thủ công,
+chạy từ `main` và khi repo private. Chọn **Actions → Deploy production → Run
+workflow → main**, điền `api_image` và `web_image` bằng hai dòng **Deploy by digest**
+từ workflow xuất bản tương ứng, rồi chạy. Ví dụ đúng định dạng nằm trong
+`.env.prod.example`; không dùng tag `latest` hay tag `sha-...` ở ô digest.
+
+Workflow checkout script rồi chạy ngay trên EC2. Nó sử dụng các file production
+đã cài tại `/srv/masterenglish`; không tự đồng bộ cấu hình hạ tầng từ checkout.
+Nếu sửa Compose/Nginx, cần review, validate và chuyển cấu hình lên EC2 riêng
+trước khi dùng workflow cập nhật image. Dịch vụ runner cần quyền Docker và
+đăng nhập GHCR dưới user `masterenglish`; PAT đọc package có thời hạn cần được
+cập nhật khi hết hạn. Không dùng token của repo Infra để đọc package repo khác.
+
+Script `scripts/deploy.sh` thực hiện:
+
+1. Chỉ nhận digest đúng repo API/Web, kiểm tra các file và khóa deploy bằng
+   `flock`. GitHub cũng giới hạn một lượt deploy đồng thời, không hủy lượt đang chạy.
+2. Tải image API/Web, yêu cầu còn ít nhất 1 GiB ổ đĩa.
+3. Tạo thư mục backup riêng với quyền hạn chế: lưu `.env.prod`, Compose, cấu hình
+   Nginx và database dump dạng custom. Xác minh dump đọc được bằng `pg_restore --list`
+   trước khi cập nhật. Đây chưa phải kiểm thử khôi phục database đầy đủ.
+4. Cập nhật riêng API/Web và chờ health, kiểm tra rồi reload Nginx để làm mới
+   địa chỉ container. Không cập nhật container PostgreSQL/Nginx hoặc xóa volume.
+5. Kiểm tra health qua localhost và cả hai hostname HTTPS qua Cloudflare.
+6. Chỉ sau khi đạt, ghi hai image vào `.env.prod` bằng thao tác thay file nguyên
+   tử, giữ các biến khác và quyền `600`; ghi kết quả vào Summary của workflow.
+
+Lần đầu chọn lại chính hai digest đang chạy để xác minh quyền runner, backup và
+luồng Deploy. Deploy có thể gây gián đoạn ngắn khi thay container trên một EC2;
+đây không phải triển khai không downtime hoặc cân bằng tải.
+
+### Khi workflow thất bại
+
+Nếu tải image hoặc sao lưu lỗi, script dừng trước khi cập nhật container. Khi
+đã bắt đầu cập nhật, không có tự động khôi phục database/rollback image vì
+Flyway có thể đã thay schema. Workflow báo lỗi, giữ backup, và `.env.prod` giữ
+cặp image thành công trước đó nếu lỗi xảy ra trước bước ghi nhận cuối.
+Container đang chạy có thể khác nội dung `.env.prod` sau một lần cập nhật lỗi;
+kiểm tra trạng thái trước khi chạy lại.
+
+Xem `docker compose ... ps` và logs có giới hạn trên EC2 để chẩn đoán, không
+in `.env.prod` hoặc `docker inspect` toàn bộ container vì có credential.
+Sau khi đánh giá tương thích schema, có thể Run workflow lại với hai digest
+cũ trong bản `.env.prod` backup để rollback ứng dụng. Không khôi phục database
+hay xóa volume tự động. Khôi phục dữ liệu cần quy trình riêng và kiểm thử trước.
+
+Backup được lưu trên chính EC2 tại `/srv/masterenglish/backups/`, chưa được
+mã hóa/chuyển sang storage ngoài máy hoặc đặt lịch/retention. Theo dõi dung lượng,
+giữ bản cần thiết và hoàn thiện backup ngoài máy trước khi lưu dữ liệu quan trọng.
+
+Bốn secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_PRIVATE_KEY`,
+`DEPLOY_SSH_KNOWN_HOSTS` thuộc phương án SSH trước đây, không được workflow
+self-hosted này sử dụng. Sau khi Deploy thành công sẽ dọn key/secrets không dùng;
+không xóa key PuTTY quản trị hiện tại. Phương án này không cần AWS OIDC hoặc
+mở thêm SSH cho máy GitHub.
+
+CI Infra chạy `python3 -m unittest discover -s tests -v` để mô phỏng lỗi tải image,
+sao lưu, cập nhật và health; xác minh không cập nhật khi backup lỗi, không ghi
+nhận thành công giả, giữ mật khẩu/quyền file và không chạy lệnh xóa volume.
+Các tests này không kết nối EC2; lần chạy Deploy thật vẫn phải kiểm tra riêng.

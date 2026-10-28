@@ -9,3 +9,6 @@ node_modules/
 *.ppk
 nginx/certs/*
 !nginx/certs/.gitkeep
+backups/
+.deploy.lock
+__pycache__/

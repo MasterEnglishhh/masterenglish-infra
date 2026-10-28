@@ -1,0 +1,38 @@
+name: Deploy production
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_image:
+        description: 'API image: ghcr.io/masterenglishhh/masterenglish-api@sha256:...'
+        required: true
+        type: string
+      web_image:
+        description: 'Web image: ghcr.io/masterenglishhh/masterenglish-web@sha256:...'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: masterenglish-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == true
+    runs-on: [self-hosted, Linux, X64, masterenglish-deploy]
+    timeout-minutes: 20
+    steps:
+      - name: Get deployment script
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Back up database, update applications, and check health
+        env:
+          API_IMAGE: ${{ inputs.api_image }}
+          WEB_IMAGE: ${{ inputs.web_image }}
+          DEPLOY_DIR: /srv/masterenglish
+        run: bash scripts/deploy.sh

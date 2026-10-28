@@ -27,6 +27,9 @@ jobs:
       - name: Validate production Compose configuration
         run: docker compose --project-name masterenglish-infra-ci --env-file .env.prod.example -f compose.production.yaml config --quiet
 
+      - name: Test deployment failure handling without production access
+        run: python3 -m unittest discover -s tests -v
+
       - name: Validate Compose configuration with HTTPS
         run: docker compose --project-name masterenglish-infra-ci --env-file .env.prod.example -f compose.production.yaml -f compose.https.yaml config --quiet
 
