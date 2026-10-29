@@ -17,6 +17,9 @@ jobs:
       # Dummy credentials are used only in this disposable CI database.
       POSTGRES_ADMIN_PASSWORD: ci-only-admin-password
       POSTGRES_APP_PASSWORD: ci-only-app-password
+      JWT_SECRET: ci-only-jwt-placeholder-not-a-deployment-key-00000000
+      OTP_HMAC_SECRET: ci-only-otp-placeholder-not-a-deployment-key-00000000
+      RATE_LIMIT_SECRET: ci-only-rate-placeholder-not-a-deployment-key-00000000
 
     steps:
       - name: Get source code

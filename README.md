@@ -51,6 +51,16 @@ File thật `.env.prod` được tạo trên EC2 trong `/srv/masterenglish`, thu
 khác nhau: `POSTGRES_ADMIN_PASSWORD` và `POSTGRES_APP_PASSWORD`.
 Compose từ chối chạy nếu thiếu một trong hai mật khẩu.
 
+API đăng ký/OTP còn yêu cầu ba khóa độc lập: `JWT_SECRET`, `OTP_HMAC_SECRET`,
+`RATE_LIMIT_SECRET`. Các biến đã được khai báo trong `.env.prod.example` và được
+Compose truyền vào API; CI chỉ dùng khóa fixture, không dùng cho deploy. Tạo khóa
+ngẫu nhiên riêng cho production, giữ trong `.env.prod` trên EC2, không dùng khóa
+local. Để gửi OTP thật, điền `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`,
+`SMTP_USERNAME`, `SMTP_PASSWORD`, chọn TLS theo nhà cung cấp rồi bật
+`MAIL_ENABLED=true`. Mặc định production tắt mail; không triển khai hộp thư
+Mailpit của môi trường local ra Internet. Chi tiết ở
+[hướng dẫn API](../masterenglish-api/docs/REGISTRATION_SETUP.md).
+
 `APP_SECURITY_ALLOWED_ORIGINS` trong mẫu là `https://master.trinhdanghuy.id.vn`.
 Cookie Secure luôn bật. Không bật Spring profile `local`; API nhận datasource
 trực tiếp từ environment do Compose truyền vào.
