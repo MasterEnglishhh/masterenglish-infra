@@ -1,5 +1,14 @@
 # Yêu cầu triển khai và phạm vi còn lại
 
+## Cập nhật ngày 04/11/2026
+
+Frontend đã deploy lên Cloudflare Pages tại `masterenglish-web.pages.dev`, người
+dùng xác nhận đăng nhập thành công sau bản vá IPv6 backend. Repo Infra đã chuẩn
+bị bỏ service Web, chuyển deploy sang API-only và kiểm tra health qua Nginx/Pages.
+Cần áp dụng [các bước chuyển EC2](docs/PAGES_MIGRATION.md) trước khi dừng Web cũ;
+việc sửa repo không xác nhận EC2 đã nhận cấu hình hoặc DNS đã chuyển. Các mục
+bên dưới là ghi nhận lịch sử giai đoạn triển khai ban đầu ngày 28/10/2026.
+
 Ghi nhận ngày 28/10/2026 từ hai ảnh yêu cầu và trao đổi của người dùng trong chat.
 
 ## Yêu cầu thể hiện trong ảnh

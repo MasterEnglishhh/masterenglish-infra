@@ -21,8 +21,8 @@ services:
         bind:
           create_host_path: false
     depends_on:
-      web:
-        condition: service_healthy
+      api:
+        condition: service_started
     networks: [application]
     logging:
       driver: local

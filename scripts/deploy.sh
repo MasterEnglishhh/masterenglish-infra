@@ -7,17 +7,13 @@ if [[ ! ${API_IMAGE:-} =~ ^ghcr\.io/masterenglishhh/masterenglish-api@sha256:[a-
     echo 'Invalid API image: use its full GHCR digest reference.' >&2
     exit 1
 fi
-if [[ ! ${WEB_IMAGE:-} =~ ^ghcr\.io/masterenglishhh/masterenglish-web@sha256:[a-f0-9]{64}$ ]]; then
-    echo 'Invalid Web image: use its full GHCR digest reference.' >&2
-    exit 1
-fi
-export API_IMAGE WEB_IMAGE
+export API_IMAGE
 
 cd "${DEPLOY_DIR:-/srv/masterenglish}"
 for required_file in .env.prod compose.production.yaml compose.https.yaml nginx/default.conf nginx/certs/origin.pem nginx/certs/origin.key; do
     test -s "$required_file" || { echo "Missing deployment file: $required_file" >&2; exit 1; }
 done
-for required_command in docker python3 curl flock; do
+for required_command in docker python3 curl flock cmp; do
     command -v "$required_command" >/dev/null || { echo "Missing command: $required_command" >&2; exit 1; }
 done
 
@@ -29,10 +25,24 @@ compose() {
     docker compose --env-file .env.prod -f compose.production.yaml -f compose.https.yaml "$@"
 }
 compose config --quiet
+# Require the one-time Pages migration before using this API-only workflow.
+services=$(compose config --services)
+if grep -qx web <<< "$services" || grep -Eq 'proxy_pass[[:space:]]+http://web[:/]' nginx/default.conf; then
+    echo 'Install the Pages-only Compose/Nginx configuration first; see docs/PAGES_MIGRATION.md.' >&2
+    exit 1
+fi
+for service in api postgres nginx; do
+    grep -qx "$service" <<< "$services" || { echo "Missing production service: $service" >&2; exit 1; }
+done
+# A file uploaded with an atomic rename can leave an old bind-mounted inode.
+if ! compose exec -T nginx cat /etc/nginx/conf.d/default.conf | cmp -s nginx/default.conf -; then
+    echo 'Nginx is still using a different config. Complete the Pages migration and recreate Nginx first.' >&2
+    exit 1
+fi
 docker info --format '{{.ServerVersion}}'
 
 # Pull before changing containers or the recorded deployment configuration.
-compose pull api web
+compose pull api
 free_kib=$(df -Pk . | awk 'NR == 2 {print $4}')
 if [[ ! $free_kib =~ ^[0-9]+$ ]] || (( free_kib < 1048576 )); then
     echo 'Less than 1 GiB disk space remains after pulling images. Deployment stopped.' >&2
@@ -65,16 +75,24 @@ mv "$backup_dir/database.dump.partial" "$backup_dir/database.dump"
 echo "Database backup verified: $PWD/$backup_dir/database.dump"
 
 # Apply application updates only; PostgreSQL and Nginx containers are not recreated.
-compose up --no-deps --wait --wait-timeout 240 --pull never api web
+compose up --no-deps --wait --wait-timeout 240 --pull never api
 
-# API has no Docker healthcheck, and an unchanged Web may still have a cached
-# healthy status from before the API replacement. Probe the new API explicitly.
+health_is_up() {
+    python3 -c 'import json,sys
+try:
+    result=json.load(sys.stdin)
+except (ValueError, TypeError):
+    sys.exit(1)
+sys.exit(0 if isinstance(result,dict) and result.get("status")=="UP" else 1)'
+}
+
+# Probe through Nginx's network; no Node.js/Web container is required.
 wait_for_api() {
+    local response
     echo 'Waiting for the API HTTP health endpoint to return UP...'
     for ((attempt = 1; attempt <= 60; attempt++)); do
-        if compose exec -T web node -e \
-            'fetch("http://api:8080/api/actuator/health", {signal: AbortSignal.timeout(3000)}).then(async r => process.exit(r.ok && (await r.json()).status === "UP" ? 0 : 1)).catch(() => process.exit(1))' \
-            > /dev/null 2>&1; then
+        if response=$(compose exec -T nginx wget -q -T 3 -O - http://api:8080/api/actuator/health 2>/dev/null) \
+            && health_is_up <<< "$response"; then
             echo 'API HTTP health is UP.'
             return 0
         fi
@@ -96,28 +114,22 @@ check_health() {
         echo "Health HTTP request failed: $1" >&2
         return 1
     fi
-    if ! python3 -c 'import json,sys
-try:
-    result=json.load(sys.stdin)
-except (ValueError, TypeError):
-    sys.exit(1)
-sys.exit(0 if isinstance(result,dict) and result.get("status")=="UP" else 1)' <<< "$response"; then
+    if ! health_is_up <<< "$response"; then
         echo "Health response did not contain JSON status UP: $1" >&2
         return 1
     fi
 }
-check_health http://127.0.0.1:3000/api/actuator/health
-check_health https://master.trinhdanghuy.id.vn/api/actuator/health
 check_health https://apimaster.trinhdanghuy.id.vn/api/actuator/health
+check_health https://masterenglish-web.pages.dev/api/actuator/health
 
-# Record the image pair atomically only after all checks have passed.
+# Record only the API image after all checks pass; preserve other private settings.
 python3 - <<'PY'
 import os
 import tempfile
 from pathlib import Path
 
 target = Path('.env.prod')
-updates = {key: os.environ[key] for key in ('API_IMAGE', 'WEB_IMAGE')}
+updates = {'API_IMAGE': os.environ['API_IMAGE']}
 lines = [line for line in target.read_text().splitlines()
          if not any(line.startswith(key + '=') for key in updates)]
 lines.extend(key + '=' + value for key, value in updates.items())
@@ -134,13 +146,13 @@ finally:
 PY
 
 completed=true
-echo 'Deployment successful; local and both public HTTPS health checks returned UP.'
+echo 'API deployment successful; internal, public API and Pages proxy health checks returned UP.'
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
     {
         printf '### Production deployment successful\n\n'
         printf 'API: `%s`\n\n' "$API_IMAGE"
-        printf 'Web: `%s`\n\n' "$WEB_IMAGE"
+        printf 'Frontend: Cloudflare Pages (deployed separately).\n\n'
         printf 'Backup on EC2: `%s/%s`\n\n' "$PWD" "$backup_dir"
-        printf 'Local health and both public HTTPS health checks returned UP.\n'
+        printf 'Internal API, public API and Pages proxy health checks returned UP.\n'
     } >> "$GITHUB_STEP_SUMMARY"
 fi

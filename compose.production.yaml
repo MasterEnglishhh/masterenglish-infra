@@ -92,38 +92,6 @@ services:
     networks: [database, application]
     logging: *default-logging
 
-  web:
-    image: ${WEB_IMAGE:?Set WEB_IMAGE to the published digest}
-    restart: unless-stopped
-    init: true
-    mem_limit: 384m
-    stop_grace_period: 30s
-    environment:
-      NODE_OPTIONS: --max-old-space-size=256
-    ports:
-      - "127.0.0.1:3000:3000"
-    depends_on:
-      api:
-        condition: service_started
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - >-
-          Promise.all([
-            fetch('http://127.0.0.1:3000/', {signal: AbortSignal.timeout(3000)}),
-            fetch('http://127.0.0.1:3000/api/actuator/health', {signal: AbortSignal.timeout(3000)})
-          ]).then(async ([page, health]) =>
-            process.exit(page.ok && health.ok && (await health.json()).status === 'UP' ? 0 : 1)
-          ).catch(() => process.exit(1));
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 60s
-    networks: [application]
-    logging: *default-logging
-
 networks:
   database:
     internal: true
