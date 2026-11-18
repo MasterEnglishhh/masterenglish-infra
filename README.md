@@ -17,6 +17,8 @@ Compose/Nginx tại `/srv/masterenglish` và không tự dừng container cũ.
 | `nginx/default.conf` | Proxy API, chuyển URL frontend cũ sang Pages |
 | `.env.prod.example` | Mẫu cấu hình; không chứa credential thật |
 | `scripts/deploy.sh` | Sao lưu và deploy riêng API |
+| `scripts/backup.py` | Backup mã hóa ra R2, kiểm tra khôi phục và lịch cron |
+| `.env.backup.example` | Mẫu credential bucket backup riêng và khóa mã hóa |
 | `.github/workflows/deploy.yml` | Deploy thủ công trên runner EC2, chỉ nhập api_image |
 
 Project name giữ nguyên `masterenglish-production`; volume database là
@@ -108,9 +110,11 @@ trạng thái trước khi thử lại. Không tự rollback database hoặc ima
 Flyway có thể đã đổi schema. Sau khi đánh giá tương thích, có thể dùng digest
 API cũ để deploy lại; không tự khôi phục dump hoặc xóa volume.
 
-Backup hiện lưu trên cùng EC2, chưa có lịch/retention và bản ngoài máy. Phép thử
-`pg_restore --list` chưa phải thử khôi phục đầy đủ. Hoàn thiện backup ngoài máy
-trước khi lưu dữ liệu quan trọng.
+Backup trước deploy vẫn lưu trên cùng EC2. Quy trình backup mã hóa ra R2 và khôi
+phục thử nằm trong [BACKUP_SETUP.md](docs/BACKUP_SETUP.md): tạo bucket riêng, giữ
+bản ngày 7 ngày/bản Chủ nhật 30 ngày bằng R2 lifecycle, chạy backup 02:00 UTC và
+khôi phục thử mỗi tháng. Cần cấu hình và bật cron trên EC2; push repo không tự bật.
+Credential/khóa giải mã ở `.env.backup` riêng, không dùng lại khóa bucket media.
 
 ## Kiểm tra và log
 
@@ -125,5 +129,8 @@ Infra CI validate Compose, test Nginx bằng certificate giả tạm và Postgre
 role trên database CI riêng. `python3 -m unittest discover -s tests -v` kiểm tra
 ordering deploy, health/retry, backup lỗi, cấu hình cũ, mount cũ và việc chỉ thay
 API. Không kết nối EC2. Dọn volume trong CI chỉ áp dụng project CI tạm.
+CI còn kiểm tra lỗi backup và chạy `python3 -B tests/backup_integration.py`: dump
+PostgreSQL 17 thật, mã hóa/giải mã rclone crypt với kho local rồi khôi phục đầy đủ
+trên database tạm; không truy cập R2 production.
 
 Yêu cầu/historic setup: [DEPLOYMENT_REQUIREMENTS.md](DEPLOYMENT_REQUIREMENTS.md).

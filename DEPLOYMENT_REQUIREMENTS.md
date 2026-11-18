@@ -41,6 +41,16 @@ không được coi là hoàn tất chỉ vì triển khai base thành công.
 
 ## Trạng thái và việc tiếp theo
 
+Cập nhật 04/11/2026: frontend đã chuyển sang Cloudflare Pages, custom domain
+`master.trinhdanghuy.id.vn` Active và người dùng xác nhận đăng nhập được. EC2 giữ
+API/PostgreSQL/Nginx; container Web cũ đã dừng. Các mốc 28/10 bên dưới là lịch sử.
+Đã bổ sung mã backup R2 mã hóa và restore-check bằng database tạm. Theo kết quả
+người dùng cung cấp ngày 04/11, backup ngoài EC2 và restore-check đã thành công
+(14 bảng, 90 dòng), đồng thời đã cài cron 02:00 UTC hằng ngày và restore-check
+03:00 UTC ngày 1 hằng tháng. Chưa xác nhận lượt cron tự chạy kế tiếp. Hướng dẫn
+cấu hình nằm trong [BACKUP_SETUP.md](docs/BACKUP_SETUP.md). Không cần Redis/Kafka
+cho bước này.
+
 - CI API/Web, xuất bản image và pull trên EC2 đã thành công.
 - PostgreSQL/API/Web chạy trên EC2; health qua Web trả UP.
 - Nginx + Origin CA đã cài trên EC2; `nginx -t` thành công và container đang chạy.

@@ -33,6 +33,9 @@ jobs:
       - name: Test deployment failure handling without production access
         run: python3 -m unittest discover -s tests -v
 
+      - name: Verify encrypted backup and full restore with fixture data
+        run: python3 -B tests/backup_integration.py
+
       - name: Validate Compose configuration with HTTPS
         run: docker compose --project-name masterenglish-infra-ci --env-file .env.prod.example -f compose.production.yaml -f compose.https.yaml config --quiet
 
