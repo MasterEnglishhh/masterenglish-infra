@@ -1,0 +1,32 @@
+name: Deploy staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_image:
+        description: 'API image: ghcr.io/masterenglishhh/masterenglish-api@sha256:...'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: masterenglish-staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == true
+    runs-on: [self-hosted, Linux, X64, masterenglish-deploy]
+    timeout-minutes: 20
+    steps:
+      - name: Get staging deployment script
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Back up staging database, deploy API, and check health
+        env:
+          API_IMAGE: ${{ inputs.api_image }}
+        run: bash scripts/deploy-staging.sh
