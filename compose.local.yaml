@@ -25,5 +25,36 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  minio:
+    image: quay.io/minio/minio:latest
+    restart: unless-stopped
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p "/data/$${R2_BUCKET:-masterenglish-media-dev}"
+        exec /usr/bin/docker-entrypoint.sh server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-masterenglish-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-masterenglish-minio-dev-secret}
+      R2_BUCKET: ${R2_BUCKET:-masterenglish-media-dev}
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-19000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-19001}:9001"
+    volumes:
+      - minio_local_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   postgres_local_data:
+  minio_local_data:
