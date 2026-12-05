@@ -116,6 +116,13 @@ bản ngày 7 ngày/bản Chủ nhật 30 ngày bằng R2 lifecycle, chạy back
 khôi phục thử mỗi tháng. Cần cấu hình và bật cron trên EC2; push repo không tự bật.
 Credential/khóa giải mã ở `.env.backup` riêng, không dùng lại khóa bucket media.
 
+## Deploy API lên Staging
+
+1. Mở **Backend CI** trong repo API, chọn **Run workflow** với nhánh `dev`. Khi CI đạt, job publish đưa image có tag `staging-<commit-sha>` lên GHCR. Lấy giá trị **Deploy by digest** trong Summary.
+2. Mở **Deploy staging** trong repo Infra, chọn **Run workflow → main** và điền `api_image` bằng digest ở bước trên. Workflow dùng runner EC2 hiện có và Docker login GHCR của user chạy runner.
+
+EC2 cần có `/srv/masterenglish-staging/.env.staging`, `compose.yaml` và `compose.staging.yaml`. Lệnh deploy dùng project `masterenglish-staging`, xác minh bản sao lưu PostgreSQL trước khi đổi API và chỉ ghi digest vào `.env.staging` khi cả API nội bộ, Tunnel HTTPS và Pages Preview trả health `UP`.
+
 ## Kiểm tra và log
 
 ```bash
